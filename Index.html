@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Armband Patroonmaker</title>
+<style>
+:root{--bg:#0f172a;--card:#1e293b;--txt:#f8fafc;--acc:#ec4899}
+*{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif}
+body{margin:0;background:var(--bg);color:var(--txt);padding:12px 12px 60px;text-align:center}
+h1{font-size:1.25rem;margin:4px 0 10px;color:#f472b6}
+.panel{background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.row{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;align-items:center}
+button,select{background:#334155;color:#fff;border:1px solid #475569;padding:8px 11px;border-radius:10px;font-size:.88rem;font-weight:600;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc)}
+.threads{display:flex;justify-content:center;gap:6px;flex-wrap:wrap;margin-top:10px}
+.t-btn{width:36px;height:36px;border-radius:50%;border:2px solid #fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:.75rem;font-weight:700}
+.t-btn.active{outline:3px solid #f472b6;transform:scale(1.1)}
+.palette{display:none;margin-top:10px;padding:10px;background:#0f172a;border-radius:12px;border:1px solid #334155}
+.palette.open{display:block}
+.swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-top:8px}
+.swatch{width:100%;aspect-ratio:1;border-radius:8px;border:1.5px solid rgba(255,255,255,.3);cursor:pointer}
+canvas{max-width:100%;height:auto;background:#fff;border-radius:10px;touch-action:manipulation}
+.hint{font-size:.8rem;color:#94a3b8;margin:6px 0}
+#modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99;padding:20px;overflow-y:auto;flex-direction:column;align-items:center;justify-content:center}
+#modal img{max-width:100%;border-radius:10px;border:2px solid #fff;margin:12px 0}
+</style>
+</head>
+<body>
+<h1>&#129525; Vriendschapsarmband Maker</h1>
+<div class="panel">
+<div class="row">
+<label>Draden: <select id="nSel" onchange="init(+this.value)">
+<option value="6">6</option><option value="8" selected>8</option><option value="10">10</option>
+<option value="12">12</option><option value="14">14</option><option value="16">16</option>
+</select></label>
+<button onclick="setPreset('chevron')">Chevron</button>
+<button onclick="setPreset('diagonal')">Diagonaal</button>
+<button onclick="setPreset('diamond')">Ruit</button>
+<button onclick="togglePal()">&#127912; Kleurenpalet</button>
+<button class="pri" onclick="exportImg()">&#128248; Opslaan</button>
+</div>
+<div class="hint" style="margin-top:8px">Tik op een draad (1 t/m <span id="maxN">8</span>) om de kleur te kiezen:</div>
+<div class="threads" id="threadBtns"></div>
+<div class="palette" id="palBox">
+<div style="display:flex;justify-content:space-between;align-items:center;font-size:.85rem">
+<span>Kleur voor <b>Draad <span id="selIdx">1</span></b>:</span>
+<label style="display:flex;align-items:center;gap:4px">Vrij: <input type="color" id="freeCol" oninput="pickColor(this.value)"></label>
+</div>
+<div class="swatches" id="swatchGrid"></div>
+</div>
+</div>
+<div class="panel">
+<div class="hint">Voorbeeld armband:</div>
+<canvas id="prevC" width="360" height="85"></canvas>
+<div class="hint" style="margin-top:8px">Tik op een knoop (&searr; &swarr; &hookrightarrow; &hookleftarrow;):</div>
+<canvas id="gridC" width="360" height="440"></canvas>
+</div>
+<div id="modal">
+<p style="font-weight:bold;margin:0">Houd de afbeelding ingedrukt om op te slaan!</p>
+<img id="savedImg" alt="Patroon">
+<button class="pri" onclick="document.getElementById('modal').style.display='none'">Sluiten</button>
+</div>
+<script>
+const PAL=['#ffffff','#f8fafc','#cbd5e1','#94a3b8','#64748b','#334155','#1e293b','#000000','#fee2e2','#fca5a5','#f87171','#ef4444','#dc2626','#b91c1c','#7f1d1d','#ffedd5','#fed7aa','#fdba74','#fb923c','#f97316','#ea580c','#c2410c','#fef3c7','#fde68a','#fcd34d','#fbbf24','#f59e0b','#d97706','#ecfccb','#bef264','#84cc16','#22c55e','#15803d','#14532d','#ccfbf1','#5eead4','#14b8a6','#0f766e','#e0f2fe','#7dd3fc','#38bdf8','#0284c7','#1d4ed8','#1e3a8a','#ede9fe','#c4b5fd','#a855f7','#7e22ce','#fce7f3','#f9a8d4','#f472b6','#ec4899','#be185d','#831843','#d6d3d1','#a8a29e'];
+const KNOTS=['R','L','RL','LR'];
+let N=8,rows=12,colors=[],grid=[],hitboxes=[],activeThread=0;
+function init(n){N=n;activeThread=0;document.getElementById('maxN').textContent=N;const def=['#f8fafc','#a855f7','#000000','#ec4899','#38bdf8','#22c55e','#fbbf24','#ef4444'];colors=Array.from({length:N},(_,i)=>def[i%def.length]);buildThreads();buildSwatches();setPreset('chevron');}
+function buildThreads(){const b=document.getElementById('threadBtns');b.innerHTML='';colors.forEach((c,i)=>{const btn=document.createElement('button');btn.className='t-btn'+(i===activeThread?' active':'');btn.style.background=c;btn.style.color=isDark(c)?'#fff':'#000';btn.textContent=i+1;btn.onclick=()=>{activeThread=i;document.getElementById('selIdx').textContent=i+1;document.getElementById('freeCol').value=c;document.getElementById('palBox').classList.add('open');buildThreads();};b.appendChild(btn);});}
+function buildSwatches(){const g=document.getElementById('swatchGrid');g.innerHTML='';PAL.forEach(c=>{const s=document.createElement('div');s.className='swatch';s.style.background=c;s.onclick=()=>pickColor(c);g.appendChild(s);});}
+function togglePal(){document.getElementById('palBox').classList.toggle('open');}
+function pickColor(c){colors[activeThread]=c;document.getElementById('freeCol').value=c;buildThreads();drawAll();}
+function setPreset(t){grid=[];for(let r=0;r<rows;r++){const odd=r%2===1,cnt=odd?(N/2-1):(N/2),row=[];for(let k=0;k<cnt;k++){const pos=odd?(k*2+1):(k*2);if(t==='diagonal')row.push('R');else if(t==='diamond'){const hr=r%(N-2),top=hr<(N-2)/2;row.push((pos<N/2)?(top?'L':'R'):(top?'R':'L'));}else row.push(pos<N/2-1?'R':'L');}grid.push(row);}drawAll();}
+function simulate(nr){let st=[...colors],hist=[];for(let r=0;r<nr;r++){const sr=grid[r%rows],odd=r%2===1,res=[];for(let k=0;k<sr.length;k++){const i=odd?(k*2+1):(k*2),tp=sr[k],lc=st[i],rc=st[i+1];let kc=lc;if(tp==='R'){kc=lc;st[i]=rc;st[i+1]=lc;}else if(tp==='L'){kc=rc;st[i]=rc;st[i+1]=lc;}else if(tp==='RL'){kc=lc;}else{kc=rc;}res.push({i,type:tp,color:kc,lc,rc});}hist.push({odd,knots:res,after:[...st]});}return hist;}
+function drawAll(){drawPrev();drawGrid();}
+function drawPrev(){const c=document.getElementById('prevC'),ctx=c.getContext('2d'),sim=simulate(rows*3),sz=Math.min(14,(c.height-16)/(N/2)),sx=sz*.72,sy=sz*.72;c.width=Math.max(340,sim.length*sx+30);ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);sim.forEach((ro,r)=>ro.knots.forEach(k=>{ctx.save();ctx.translate(18+r*sx,14+k.i*sy);ctx.rotate(Math.PI/4);ctx.fillStyle=k.color;ctx.fillRect(-sz/2,-sz/2,sz,sz);ctx.strokeStyle='#1e293b';ctx.lineWidth=.8;ctx.strokeRect(-sz/2,-sz/2,sz,sz);ctx.restore();}));}
+function drawGrid(){const c=document.getElementById('gridC'),ctx=c.getContext('2d'),px=28,py=34,cw=Math.min(38,(c.width-px*2)/(N-1)),rh=34;c.height=py+rows*rh+24;ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);const sx=(c.width-(N-1)*cw)/2;colors.forEach((col,i)=>{const x=sx+i*cw;ctx.beginPath();ctx.arc(x,16,7,0,Math.PI*2);ctx.fillStyle=col;ctx.fill();ctx.strokeStyle='#000';ctx.lineWidth=1.2;ctx.stroke();});const sim=simulate(rows);hitboxes=[];sim.forEach((ro,r)=>{const y=py+r*rh+14;if(ro.odd){const pt=r===0?colors:sim[r-1].after;[0,N-1].forEach(ei=>{const x=sx+ei*cw;ctx.strokeStyle=pt[ei];ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(x,y-rh/2);ctx.lineTo(x,y+rh/2);ctx.stroke();});}ro.knots.forEach((k,ki)=>{const x1=sx+k.i*cw,x2=sx+(k.i+1)*cw,cx=(x1+x2)/2;ctx.lineWidth=5;ctx.strokeStyle=k.lc;ctx.beginPath();ctx.moveTo(x1,y-rh/2);ctx.lineTo(cx,y);ctx.stroke();ctx.strokeStyle=k.rc;ctx.beginPath();ctx.moveTo(x2,y-rh/2);ctx.lineTo(cx,y);ctx.stroke();const sw=(k.type==='R'||k.type==='L');ctx.strokeStyle=sw?k.rc:k.lc;ctx.beginPath();ctx.moveTo(cx,y);ctx.lineTo(x1,y+rh/2);ctx.stroke();ctx.strokeStyle=sw?k.lc:k.rc;ctx.beginPath();ctx.moveTo(cx,y);ctx.lineTo(x2,y+rh/2);ctx.stroke();const rad=Math.min(13,cw*.44);ctx.beginPath();ctx.arc(cx,y,rad,0,Math.PI*2);ctx.fillStyle=k.color;ctx.fill();ctx.strokeStyle='#0f172a';ctx.lineWidth=1.5;ctx.stroke();const ar={R:'\u2198',L:'\u2199',RL:'\u21AA',LR:'\u21A9'};ctx.fillStyle=isDark(k.color)?'#fff':'#000';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(ar[k.type],cx,y+1);hitboxes.push({r,k:ki,cx,y,rad:rad+5});});});}
+function isDark(hex){const c=hex.replace('#','');return(parseInt(c.substr(0,2),16)*299+parseInt(c.substr(2,2),16)*587+parseInt(c.substr(4,2),16)*114)/1000<125;}
+document.getElementById('gridC').addEventListener('pointerdown',e=>{const rc=e.target.getBoundingClientRect(),x=(e.clientX-rc.left)*(e.target.width/rc.width),y=(e.clientY-rc.top)*(e.target.height/rc.height);for(const h of hitboxes){if(Math.hypot(x-h.cx,y-h.y)<=h.rad){const cur=grid[h.r][h.k];grid[h.r][h.k]=KNOTS[(KNOTS.indexOf(cur)+1)%KNOTS.length];drawAll();break;}}});
+function exportImg(){const p=document.getElementById('prevC'),g=document.getElementById('gridC'),o=document.createElement('canvas');o.width=Math.max(p.width,g.width)+20;o.height=p.height+g.height+30;const ctx=o.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,o.width,o.height);ctx.drawImage(p,(o.width-p.width)/2,10);ctx.drawImage(g,(o.width-g.width)/2,p.height+20);document.getElementById('savedImg').src=o.toDataURL('image/png');document.getElementById('modal').style.display='flex';}
+init(8);
+</script>
+</body>
+</html>
